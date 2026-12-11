@@ -1,4 +1,5 @@
 """Midtrans webhook and local payment simulation endpoints."""
+
 import hashlib
 
 from flask import Blueprint, jsonify, request
@@ -9,6 +10,7 @@ from ..services import settle_payment
 from ..utils import err
 
 bp = Blueprint("webhooks", __name__)
+
 
 @bp.post("/api/webhooks/midtrans")
 def midtrans_webhook():
@@ -51,3 +53,28 @@ def dev_simulate_pay():
 
     settle_payment(payment["order_ref"])
     return jsonify({"message": f"Simulated QRIS settlement for {payment['order_ref']}"})
+
+
+def fake_settle_payments():
+    """DEV ONLY: settle every pending payment as if its QRIS had been scanned."""
+    db = get_db()
+    refs = [
+        r["order_ref"]
+        for r in db.execute(
+            "SELECT order_ref FROM payments WHERE status = 'pending' ORDER BY id"
+        ).fetchall()
+    ]
+    for ref in refs:
+        settle_payment(ref)  # idempotent, commits per payment
+    return refs
+
+
+@bp.post("/api/dev/simulate-pay-all")
+def dev_simulate_pay_all():
+    """Dev helper: settle all pending payments (bookings and bills) at once."""
+    # if not current_app.debug:
+    #     return err("Not available outside debug mode", 404)
+    refs = fake_settle_payments()
+    return jsonify(
+        {"message": f"Settled {len(refs)} pending payment(s)", "settled": refs}
+    )

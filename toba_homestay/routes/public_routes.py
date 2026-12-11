@@ -4,7 +4,7 @@ import json
 import uuid
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, url_for
 
 from ..config import SETTLEMENT_ACCOUNT, WIB
 from ..database import get_db
@@ -18,10 +18,22 @@ bp = Blueprint("public", __name__)
 def public_ads():
     rows = (
         get_db()
-        .execute("SELECT id, title, description, image_url FROM ads ORDER BY id DESC")
+        .execute("SELECT id, title, description, image_url FROM ads")
         .fetchall()
     )
-    return jsonify([dict(r) for r in rows])
+    return jsonify(
+        [
+            {
+                "id": r["id"],
+                "title": r["title"],
+                "description": r["description"],
+                "image_url": url_for("static", filename=r["image_url"], _external=True)
+                if r["image_url"]
+                else None,
+            }
+            for r in rows
+        ]
+    )
 
 
 @bp.get("/api/public/rooms")
@@ -29,11 +41,18 @@ def public_rooms():
     rows = (
         get_db()
         .execute(
-            "SELECT id, name, type, capacity, price_per_night, status, description FROM rooms ORDER BY id ASC"
+            "SELECT id, name, type, capacity, price_per_night, status, image_url, description FROM rooms ORDER BY id ASC"
         )
         .fetchall()
     )
-    return jsonify([dict(r) for r in rows])
+    result = []
+    for r in rows:
+        item = dict(r)
+        path = item.get("image_url")
+        if path and not path.startswith(("http://", "https://")):
+            item["image_url"] = url_for("static", filename=path, _external=True)
+        result.append(item)
+    return jsonify(result)
 
 
 def _create_booking_flow(
