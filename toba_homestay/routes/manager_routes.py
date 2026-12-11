@@ -12,16 +12,15 @@ from .public_routes import _create_booking_flow
 
 bp = Blueprint("manager", __name__)
 
-def build_timeline(db, days=7):
-    """Stays overlapping [today, today + days), grouped per room (every room is listed)."""
-    start = date.today()
+def build_timeline(db, start: date, days: int):
+    """Stays overlapping [start, start + days), grouped per room. Every room is listed."""
     end = start + timedelta(days=days)
     rooms = db.execute("SELECT id, name FROM rooms ORDER BY id").fetchall()
     stays = db.execute(
         """
         SELECT room_id, guest_name, check_in, check_out_deadline
         FROM stays
-        WHERE status = 'active'
+        WHERE status IN ('active', 'completed')   -- adjust to your stay statuses
           AND date(check_in) < ? AND date(check_out_deadline) > ?
         ORDER BY check_in
         """,
@@ -90,7 +89,7 @@ def manager_dashboard():
             "open_complaints": open_complaints,
             "payments_today": payments_today,
             "checkouts_today": [dict(r) for r in active_stays],
-            "timeline": build_timeline(db)
+            "timeline": build_timeline(db, datetime.now(WIB).date(), 7)
         }
     )
 

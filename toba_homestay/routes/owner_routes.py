@@ -1,13 +1,29 @@
 """Owner-only financial analytics and audit views."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from flask import Blueprint, jsonify, request
+
+from toba_homestay.routes.manager_routes import build_timeline
 
 from ..auth import require_roles
 from ..config import WIB
 from ..database import get_db
 
 bp = Blueprint("owner", __name__)
+
+def occupied_room_nights(timeline) -> int:
+    """Count (room, night) pairs that are occupied: check_in <= night < check_out."""
+    start = date.fromisoformat(timeline["start"])
+    total = 0
+    for i in range(timeline["days"]):
+        night = start + timedelta(days=i)
+        for r in timeline["rooms"]:
+            if any(
+                date.fromisoformat(s["check_in"][:10]) <= night < date.fromisoformat(s["check_out_deadline"][:10])
+                for s in r["stays"]
+            ):
+                total += 1
+    return total
 
 @bp.get("/api/owner/analytics")
 @require_roles("owner")
@@ -22,17 +38,12 @@ def owner_analytics():
         (cutoff,),
     ).fetchall()
 
+    today = datetime.now(WIB).date()
+    timeline = build_timeline(db, today - timedelta(days=days - 1), days)
+    room_nights = len(timeline["rooms"]) * days
+    occupancy_rate = round(occupied_room_nights(timeline) / room_nights * 100, 1) if room_nights else 0
+
     total_revenue = sum(r["amount"] for r in paid_rows)
-
-    rooms = db.execute("SELECT status FROM rooms").fetchall()
-    occupancy_rate = (
-        round(
-            (sum(1 for r in rooms if r["status"] == "occupied") / len(rooms)) * 100, 1
-        )
-        if rooms
-        else 0
-    )
-
     bookings_count = db.execute(
         "SELECT COUNT(*) FROM bookings WHERE status = 'paid' AND check_in >= ?",
         ((datetime.now(WIB) - timedelta(days=days)).strftime("%Y-%m-%d"),),
@@ -65,6 +76,7 @@ def owner_analytics():
             "by_category": [
                 {"category": c, "amount": a} for c, a in by_cat_map.items()
             ],
+            "timeline": timeline
         }
     )
 
