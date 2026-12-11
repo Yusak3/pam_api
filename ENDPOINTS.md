@@ -1,4 +1,4 @@
-# Backend contract (base URL `http://192.168.100.3:5000`)
+# Backend contract (base URL inside `app.py`)
 
 All bodies are JSON. Authenticated calls send `Authorization: Bearer <token>`.
 Errors: any non-2xx with `{"message": "..."}`; the app shows that message.
